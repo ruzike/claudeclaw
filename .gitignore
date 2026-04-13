@@ -1,0 +1,9 @@
+node_modules/
+dist.bak/
+*.db
+*.db.bak
+*.db-wal
+*.db-shm
+.env
+store/claudeclaw.pid
+workspace/uploads/

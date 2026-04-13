@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Bash(npm run:*)",
+      "Bash(node:*)",
+      "Bash(wc:*)",
+      "Bash(gh repo:*)",
+      "Bash(curl:*)",
+      "Bash(ip -4 addr show)",
+      "Bash(awk '{print $2}')",
+      "Bash(sshpass:*)",
+      "Bash(apt-get install:*)",
+      "Bash(sqlite3 /root/claudeclaw/store/claudeclaw.db \".schema memories\")",
+      "Bash(sqlite3 /root/claudeclaw/store/claudeclaw.db \"SELECT COUNT\\(*\\) FROM memories;\")",
+      "Bash(sqlite3 /root/claudeclaw/store/claudeclaw.db \".schema scheduled_tasks\")",
+      "Bash(sqlite3 /root/claudeclaw/store/claudeclaw.db \"SELECT * FROM sessions LIMIT 5;\")",
+      "Bash(xargs cat:*)",
+      "Bash(sqlite3 /root/claudeclaw/store/claudeclaw.db ':*)",
+      "Bash(sudo cp:*)",
+      "Bash(sudo chown:*)",
+      "Bash(sudo chmod:*)",
+      "Read(//home/claw/.claude/**)",
+      "Bash(sudo -u claw -H bash -c 'cd /home/claw/claudeclaw && claude -p \"say hi in 2 words\" 2>&1')",
+      "Bash(sudo systemctl:*)",
+      "Bash(systemctl status:*)",
+      "Read(//root/.claude/**)",
+      "Skill(update-config)",
+      "Bash(sed 's/=\\\\\\(.\\\\{5\\\\}\\\\\\).*/=[HIDDEN_\\\\1...]/g')",
+      "Read(//home/claw/claudeclaw/**)"
+    ]
+  }
+}
