@@ -122,6 +122,24 @@ export function initDatabase() {
       created_at  INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_due ON scheduled_tasks(status, next_run);
+
+    CREATE TABLE IF NOT EXISTS asana_tokens (
+      id            INTEGER PRIMARY KEY,
+      access_token  TEXT    NOT NULL,
+      refresh_token TEXT    NOT NULL,
+      expires_at    INTEGER NOT NULL,
+      user_gid      TEXT    NOT NULL,
+      created_at    INTEGER DEFAULT (unixepoch() * 1000)
+    );
+
+    CREATE TABLE IF NOT EXISTS asana_webhooks (
+      id           TEXT PRIMARY KEY,
+      resource_gid TEXT    NOT NULL,
+      secret       TEXT    NOT NULL,
+      active       INTEGER NOT NULL DEFAULT 1,
+      created_at   INTEGER DEFAULT (unixepoch() * 1000)
+    );
+    CREATE INDEX IF NOT EXISTS idx_asana_webhooks_resource ON asana_webhooks(resource_gid);
   `);
     migrateSchema(db);
     logger.debug({ path: DB_PATH }, 'database initialised');
@@ -224,6 +242,47 @@ export function setTaskStatus(id, status) {
 export function deleteTask(id) {
     const info = getDb().prepare('DELETE FROM scheduled_tasks WHERE id = ?').run(id);
     return info.changes > 0;
+}
+export function getAsanaToken() {
+    return (getDb()
+        .prepare('SELECT * FROM asana_tokens ORDER BY id DESC LIMIT 1')
+        .get() ?? null);
+}
+export function saveAsanaToken(accessToken, refreshToken, expiresAt, userGid) {
+    const db = getDb();
+    db.transaction(() => {
+        db.prepare('DELETE FROM asana_tokens').run();
+        db.prepare(`INSERT INTO asana_tokens (access_token, refresh_token, expires_at, user_gid)
+       VALUES (?, ?, ?, ?)`).run(accessToken, refreshToken, expiresAt, userGid);
+    })();
+}
+export function updateAsanaAccessToken(accessToken, expiresAt) {
+    const info = getDb()
+        .prepare(`UPDATE asana_tokens
+       SET access_token = ?, expires_at = ?
+       WHERE id = (SELECT MAX(id) FROM asana_tokens)`)
+        .run(accessToken, expiresAt);
+    if (info.changes === 0) {
+        throw new Error('updateAsanaAccessToken: no token row found to update');
+    }
+}
+export function saveAsanaWebhook(id, resourceGid, secret) {
+    getDb()
+        .prepare(`INSERT INTO asana_webhooks (id, resource_gid, secret, active)
+       VALUES (?, ?, ?, 1)
+       ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, active = 1`)
+        .run(id, resourceGid, secret);
+}
+export function getAsanaWebhookSecret(webhookId) {
+    const row = getDb()
+        .prepare('SELECT secret FROM asana_webhooks WHERE id = ? AND active = 1')
+        .get(webhookId);
+    return row?.secret ?? null;
+}
+export function listAsanaWebhooks() {
+    return getDb()
+        .prepare('SELECT * FROM asana_webhooks WHERE active = 1')
+        .all();
 }
 export function closeDb() {
     if (dbInstance) {

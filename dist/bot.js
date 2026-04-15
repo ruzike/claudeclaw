@@ -8,6 +8,8 @@ import { getActiveAgent, setActiveAgent } from './router.js';
 import { transcribeAudio } from './voice.js';
 import { downloadMedia, buildPhotoMessage, buildDocumentMessage, } from './media.js';
 import { logger } from './logger.js';
+import { registerAsanaCommands } from './asana-commands.js';
+import { parseAsanaCommands, executeAsanaCommand } from './asana-tools.js';
 // ─── formatting ───────────────────────────────────────────────────────
 export function formatForTelegram(input) {
     if (!input)
@@ -87,6 +89,7 @@ export function createBot() {
             'Commands:\n' +
             '/agents — list available agents\n' +
             '/agent &lt;id&gt; — switch active agent\n' +
+            '/asana — Asana task management\n' +
             '/chatid — show your chat ID\n' +
             '/newchat — clear current agent session\n' +
             '/forget — clear current agent session', { parse_mode: 'HTML' });
@@ -110,6 +113,7 @@ export function createBot() {
         clearSession(String(ctx.chat.id), agentId);
         await ctx.reply('Session cleared.');
     });
+    registerAsanaCommands(bot);
     bot.command('agents', async (ctx) => {
         if (!isAuthorised(ctx.chat.id))
             return;
@@ -220,9 +224,18 @@ async function handleMessage(ctx, rawText) {
             setSession(chatId, newSessionId, agentId);
         const reply = text?.trim() || '(no output)';
         await saveConversationTurn(chatId, rawText, reply, agentId);
-        const formatted = formatForTelegram(reply);
+        // Strip [ASANA:...] command tokens before displaying to user
+        const cleanReply = reply.replace(/\[ASANA:[a-z_]+:[^\]]*\]/g, '').trim() || '(no output)';
+        // Send agent reply first
+        const formatted = formatForTelegram(cleanReply);
         for (const chunk of splitMessage(formatted)) {
             await ctx.reply(chunk, { parse_mode: 'HTML' });
+        }
+        // Then execute any Asana commands and send results
+        const asanaCmds = parseAsanaCommands(reply); // parse from original reply, not cleaned
+        for (const cmd of asanaCmds) {
+            const result = await executeAsanaCommand(cmd);
+            await ctx.reply(result);
         }
     }
     catch (err) {

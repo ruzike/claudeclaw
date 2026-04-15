@@ -6,6 +6,7 @@ import { runDecaySweep } from './memory.js';
 import { cleanupOldUploads } from './media.js';
 import { createBot, sendTelegramMessage } from './bot.js';
 import { initScheduler, stopScheduler } from './scheduler.js';
+import { startAsanaWebhookServer } from './asana-webhook.js';
 import { logger } from './logger.js';
 function ensureDirs() {
     for (const d of [STORE_DIR, UPLOADS_DIR]) {
@@ -69,6 +70,13 @@ async function main() {
     const decayTimer = setInterval(runDecaySweep, 24 * 60 * 60 * 1000);
     cleanupOldUploads();
     const bot = createBot();
+    let webhookServer = null;
+    try {
+        webhookServer = startAsanaWebhookServer();
+    }
+    catch (err) {
+        logger.warn({ err }, 'asana webhook server failed to start (non-fatal)');
+    }
     initScheduler(async (chatId, text) => {
         await sendTelegramMessage(chatId, text);
     });
@@ -76,6 +84,8 @@ async function main() {
         logger.info({ signal }, 'shutting down');
         clearInterval(decayTimer);
         stopScheduler();
+        if (webhookServer)
+            webhookServer.close();
         bot
             .stop()
             .catch(() => { })

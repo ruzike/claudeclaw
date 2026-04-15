@@ -1,0 +1,91 @@
+import crypto from 'node:crypto';
+import { ASANA_CLIENT_ID, ASANA_CLIENT_SECRET, ASANA_REDIRECT_URI, } from './config.js';
+import { getAsanaToken, saveAsanaToken, updateAsanaAccessToken, } from './db.js';
+import { logger } from './logger.js';
+const AUTH_URL = 'https://app.asana.com/-/oauth_authorize';
+const TOKEN_URL = 'https://app.asana.com/-/oauth_token';
+const EXPIRY_BUFFER_MS = 59_000; // refresh when less than 59 s remain
+export function buildAuthUrl(state) {
+    const params = new URLSearchParams({
+        client_id: ASANA_CLIENT_ID,
+        redirect_uri: ASANA_REDIRECT_URI,
+        response_type: 'code',
+        state,
+        scope: 'default',
+    });
+    return `${AUTH_URL}?${params.toString()}`;
+}
+export async function exchangeCode(code) {
+    const res = await fetch(TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            client_id: ASANA_CLIENT_ID,
+            client_secret: ASANA_CLIENT_SECRET,
+            redirect_uri: ASANA_REDIRECT_URI,
+            code,
+        }).toString(),
+    });
+    if (!res.ok) {
+        const body = await res.text();
+        throw new Error(`Asana token exchange failed: ${res.status} ${body}`);
+    }
+    const data = (await res.json());
+    if (!data.access_token || !data.refresh_token || typeof data.expires_in !== 'number' || !data.data?.gid) {
+        throw new Error(`Asana token response malformed: ${JSON.stringify(data)}`);
+    }
+    const expiresAt = Date.now() + data.expires_in * 1000;
+    saveAsanaToken(data.access_token, data.refresh_token, expiresAt, data.data.gid);
+    logger.info({ userGid: data.data.gid }, 'asana token saved');
+}
+async function doRefresh(refreshToken) {
+    const res = await fetch(TOKEN_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+            grant_type: 'refresh_token',
+            client_id: ASANA_CLIENT_ID,
+            client_secret: ASANA_CLIENT_SECRET,
+            refresh_token: refreshToken,
+        }).toString(),
+    });
+    if (!res.ok) {
+        const body = await res.text();
+        throw new Error(`Asana token refresh failed: ${res.status} ${body}`);
+    }
+    const data = (await res.json());
+    if (!data.access_token || typeof data.expires_in !== 'number') {
+        throw new Error(`Asana refresh response malformed: ${JSON.stringify(data)}`);
+    }
+    const expiresAt = Date.now() + data.expires_in * 1000;
+    // If Asana rotated the refresh token, persist the new one
+    if (data.refresh_token && data.refresh_token !== refreshToken) {
+        // We don't have user_gid on refresh grants — fetch it from existing row
+        const existing = getAsanaToken();
+        saveAsanaToken(data.access_token, data.refresh_token, expiresAt, existing?.user_gid ?? '');
+    }
+    else {
+        updateAsanaAccessToken(data.access_token, expiresAt);
+    }
+    logger.debug('asana access token refreshed');
+    return data.access_token;
+}
+export async function getValidToken() {
+    const row = getAsanaToken();
+    if (!row)
+        return null;
+    if (Date.now() < row.expires_at - EXPIRY_BUFFER_MS) {
+        return row.access_token;
+    }
+    try {
+        return await doRefresh(row.refresh_token);
+    }
+    catch (err) {
+        logger.error({ err }, 'asana token refresh failed');
+        return null;
+    }
+}
+export function generateState() {
+    return crypto.randomBytes(16).toString('hex');
+}
