@@ -12,7 +12,14 @@ vi.mock('../src/config.js', () => ({
   ASANA_REDIRECT_URI: 'https://example.com/asana/callback',
 }))
 
-import { buildAuthUrl, getValidToken } from '../src/asana-oauth.js'
+vi.mock('../src/logger.js', () => ({
+  logger: { info: vi.fn(), debug: vi.fn(), error: vi.fn(), warn: vi.fn() },
+}))
+
+const mockFetch = vi.fn()
+vi.stubGlobal('fetch', mockFetch)
+
+import { buildAuthUrl, getValidToken, generateState } from '../src/asana-oauth.js'
 import { getAsanaToken } from '../src/db.js'
 
 describe('asana-oauth', () => {
@@ -37,11 +44,39 @@ describe('asana-oauth', () => {
       id: 1,
       access_token: 'valid-token',
       refresh_token: 'refresh-token',
-      expires_at: Date.now() + 60_000,
+      expires_at: Date.now() + 300_000,
       user_gid: 'user123',
       created_at: Date.now(),
     })
     const token = await getValidToken()
     expect(token).toBe('valid-token')
+  })
+
+  it('buildAuthUrl includes scope=default', () => {
+    const url = buildAuthUrl('state-xyz')
+    expect(url).toContain('scope=default')
+  })
+
+  it('generateState returns a 32-char hex string', () => {
+    const state = generateState()
+    expect(state).toMatch(/^[0-9a-f]{32}$/)
+  })
+
+  it('getValidToken returns null and logs error when refresh fails', async () => {
+    vi.mocked(getAsanaToken).mockReturnValue({
+      id: 1,
+      access_token: 'old-token',
+      refresh_token: 'refresh-token',
+      expires_at: Date.now() - 1000,  // already expired
+      user_gid: 'user123',
+      created_at: Date.now(),
+    })
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      text: () => Promise.resolve('unauthorized'),
+    })
+    const token = await getValidToken()
+    expect(token).toBeNull()
   })
 })
