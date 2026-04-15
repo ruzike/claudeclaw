@@ -82,8 +82,17 @@ async function handleWebhookEvent(
   const sigStr = Array.isArray(signature) ? signature[0] : signature
   const idStr  = Array.isArray(requestId) ? requestId[0] : requestId
 
+  // Asana may prefix the signature with 'sha256='
+  const sigHex = sigStr.startsWith('sha256=') ? sigStr.slice(7) : sigStr
+
   const secret = getAsanaWebhookSecret(idStr)
-  if (secret && !verifySignature(secret, body, sigStr)) {
+  if (!secret) {
+    logger.warn({ webhookId: idStr }, 'asana webhook: unknown request id, rejecting')
+    res.writeHead(401)
+    res.end('Unknown webhook')
+    return
+  }
+  if (!verifySignature(secret, body, sigHex)) {
     logger.warn({ webhookId: idStr }, 'asana webhook signature mismatch')
     res.writeHead(401)
     res.end('Invalid signature')

@@ -1,5 +1,5 @@
 import type { Bot, Context } from 'grammy'
-import { ASANA_CLIENT_ID, ASANA_REDIRECT_URI, ASANA_PROJECT_IDS } from './config.js'
+import { ASANA_CLIENT_ID, ASANA_REDIRECT_URI, ASANA_PROJECT_IDS, ALLOWED_CHAT_ID } from './config.js'
 import { getAsanaToken, listAsanaWebhooks } from './db.js'
 import { buildAuthUrl, generateState, getValidToken } from './asana-oauth.js'
 import { listProjects, listTasks, createTask, registerWebhook } from './asana-client.js'
@@ -93,6 +93,7 @@ async function handleWebhookRegister(ctx: Context): Promise<void> {
 }
 
 export async function handleAsanaCommand(ctx: Context): Promise<void> {
+  if (ALLOWED_CHAT_ID && String(ctx.chat?.id) !== String(ALLOWED_CHAT_ID)) return
   const parts = ((ctx.match as string | undefined) ?? '').trim().split(/\s+/)
   const sub   = parts[0]?.toLowerCase() ?? ''
   const rest  = parts.slice(1).join(' ')
@@ -105,7 +106,7 @@ export async function handleAsanaCommand(ctx: Context): Promise<void> {
       case 'tasks':   return await handleTasks(ctx, rest || undefined)
       case 'create':  return await handleCreate(ctx, rest)
       case 'webhook':
-        if (parts[1] === 'register') return await handleWebhookRegister(ctx)
+        if (rest === 'register') return await handleWebhookRegister(ctx)
         await ctx.reply('Использование: /asana webhook register')
         return
       default:
@@ -119,7 +120,7 @@ export async function handleAsanaCommand(ctx: Context): Promise<void> {
     }
   } catch (err) {
     logger.error({ err, sub }, 'asana command failed')
-    await ctx.reply(`Ошибка: ${(err as Error).message}`)
+    await ctx.reply('Произошла ошибка. Проверьте логи.')
   }
 }
 
