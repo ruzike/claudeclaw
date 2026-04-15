@@ -1,5 +1,6 @@
 import { getValidToken } from './asana-oauth.js'
-import { listTasks, createTask, updateTask, completeTask } from './asana-client.js'
+import { ASANA_PROJECT_IDS } from './config.js'
+import { listTasks, listMembers, createTask, updateTask, completeTask } from './asana-client.js'
 import { logger } from './logger.js'
 
 // ─── context injection ────────────────────────────────────────────────
@@ -7,10 +8,13 @@ import { logger } from './logger.js'
 export async function buildAsanaContext(): Promise<string> {
   try {
     if (!(await getValidToken())) return ''
-    const tasks = await listTasks()
-    if (tasks.length === 0) return ''
 
-    const lines = tasks.slice(0, 15).map((t) => {
+    const [tasks, members] = await Promise.all([
+      listTasks(),
+      ASANA_PROJECT_IDS[0] ? listMembers(ASANA_PROJECT_IDS[0]).catch(() => []) : Promise.resolve([]),
+    ])
+
+    const taskLines = tasks.slice(0, 15).map((t) => {
       const due      = t.due_on ? `, срок: ${t.due_on}` : ''
       const assignee = t.assignee
         ? `, исполнитель: ${t.assignee.name} (gid: ${t.assignee.gid})`
@@ -18,11 +22,19 @@ export async function buildAsanaContext(): Promise<string> {
       return `- [${t.gid}] ${t.name}${assignee}${due}`
     })
 
-    return (
-      `\n\n[ASANA CONTEXT — открытые задачи (${tasks.length} шт.):\n` +
-      lines.join('\n') +
-      '\n]\n'
-    )
+    const memberLines = members.map((m) => `- ${m.name} (gid: ${m.gid})`)
+
+    const parts: string[] = []
+    if (memberLines.length > 0) {
+      parts.push(`Участники проекта:\n${memberLines.join('\n')}`)
+    }
+    if (taskLines.length > 0) {
+      parts.push(`Открытые задачи (${tasks.length} шт.):\n${taskLines.join('\n')}`)
+    }
+
+    if (parts.length === 0) return ''
+
+    return `\n\n[ASANA CONTEXT:\n${parts.join('\n\n')}\n]\n`
   } catch (err) {
     logger.debug({ err }, 'buildAsanaContext skipped')
     return ''
