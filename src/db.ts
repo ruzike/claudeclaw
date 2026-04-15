@@ -145,7 +145,7 @@ export function initDatabase(): void {
       refresh_token TEXT    NOT NULL,
       expires_at    INTEGER NOT NULL,
       user_gid      TEXT    NOT NULL,
-      created_at    INTEGER DEFAULT (unixepoch())
+      created_at    INTEGER DEFAULT (unixepoch() * 1000)
     );
 
     CREATE TABLE IF NOT EXISTS asana_webhooks (
@@ -153,8 +153,9 @@ export function initDatabase(): void {
       resource_gid TEXT    NOT NULL,
       secret       TEXT    NOT NULL,
       active       INTEGER NOT NULL DEFAULT 1,
-      created_at   INTEGER DEFAULT (unixepoch())
+      created_at   INTEGER DEFAULT (unixepoch() * 1000)
     );
+    CREATE INDEX IF NOT EXISTS idx_asana_webhooks_resource ON asana_webhooks(resource_gid);
   `)
 
   migrateSchema(db)
@@ -369,21 +370,26 @@ export function saveAsanaToken(
   userGid: string
 ): void {
   const db = getDb()
-  db.prepare('DELETE FROM asana_tokens').run()
-  db.prepare(
-    `INSERT INTO asana_tokens (access_token, refresh_token, expires_at, user_gid)
-     VALUES (?, ?, ?, ?)`
-  ).run(accessToken, refreshToken, expiresAt, userGid)
+  db.transaction(() => {
+    db.prepare('DELETE FROM asana_tokens').run()
+    db.prepare(
+      `INSERT INTO asana_tokens (access_token, refresh_token, expires_at, user_gid)
+       VALUES (?, ?, ?, ?)`
+    ).run(accessToken, refreshToken, expiresAt, userGid)
+  })()
 }
 
 export function updateAsanaAccessToken(accessToken: string, expiresAt: number): void {
-  getDb()
+  const info = getDb()
     .prepare(
       `UPDATE asana_tokens
        SET access_token = ?, expires_at = ?
        WHERE id = (SELECT MAX(id) FROM asana_tokens)`
     )
     .run(accessToken, expiresAt)
+  if (info.changes === 0) {
+    throw new Error('updateAsanaAccessToken: no token row found to update')
+  }
 }
 
 // ─── asana webhooks ───────────────────────────────────────────────────
@@ -392,7 +398,7 @@ export interface AsanaWebhookRow {
   id: string
   resource_gid: string
   secret: string
-  active: number
+  active: 0 | 1
   created_at: number
 }
 
