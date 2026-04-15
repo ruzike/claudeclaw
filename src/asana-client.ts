@@ -25,7 +25,7 @@ async function asanaFetch<T>(path: string, options: RequestInit = {}): Promise<T
     })
 
     if (res.status === 429) {
-      const wait = Number(res.headers.get('Retry-After') ?? '5')
+      const wait = Math.min(Number(res.headers.get('Retry-After') ?? '5'), 60)
       logger.warn({ attempt, wait }, 'asana rate limit — retrying')
       await new Promise((r) => setTimeout(r, wait * 1000))
       continue
@@ -77,16 +77,14 @@ export interface UpdateTaskParams {
 // ─── projects ─────────────────────────────────────────────────────────
 
 export async function listProjects(): Promise<AsanaProject[]> {
-  // fail fast on auth before iterating projects
-  const token = await getValidToken()
-  if (!token) throw new Error('Asana не авторизован. Используйте /asana auth')
-
   const results: AsanaProject[] = []
   for (const gid of ASANA_PROJECT_IDS) {
     try {
       const p = await asanaFetch<AsanaProject>(`/projects/${gid}?opt_fields=gid,name`)
       results.push(p)
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.includes('не авторизован')) throw err
       logger.warn({ gid, err }, 'failed to fetch project')
     }
   }
@@ -95,16 +93,20 @@ export async function listProjects(): Promise<AsanaProject[]> {
 
 // ─── tasks ────────────────────────────────────────────────────────────
 
-export async function listTasks(opts: { project_id?: string; assignee?: string } = {}): Promise<AsanaTask[]> {
+export async function listTasks(opts: {
+  project_id?: string
+  assignee?: string
+  include_completed?: boolean
+} = {}): Promise<AsanaTask[]> {
   const pids = opts.project_id ? [opts.project_id] : ASANA_PROJECT_IDS
   const all: AsanaTask[] = []
 
   for (const pid of pids) {
     const params = new URLSearchParams({
-      project:         pid,
-      opt_fields:      'gid,name,notes,due_on,assignee.name,assignee.gid,completed,permalink_url',
-      completed_since: 'now',
+      project:    pid,
+      opt_fields: 'gid,name,notes,due_on,assignee.name,assignee.gid,completed,permalink_url',
     })
+    if (!opts.include_completed) params.set('completed_since', 'now')
     if (opts.assignee) params.set('assignee', opts.assignee)
     const tasks = await asanaFetch<AsanaTask[]>(`/tasks?${params.toString()}`)
     all.push(...tasks)
@@ -120,11 +122,16 @@ export async function getTask(taskId: string): Promise<AsanaTask> {
 }
 
 export async function createTask(params: CreateTaskParams): Promise<AsanaTask> {
+  const projectId = params.project_id ?? ASANA_PROJECT_IDS[0]
+  if (!projectId) {
+    throw new Error('createTask: no project_id supplied and ASANA_PROJECT_IDS is not configured')
+  }
+
   const body: Record<string, unknown> = { name: params.name }
   if (params.notes)        body.notes    = params.notes
   if (params.due_on)       body.due_on   = params.due_on
   if (params.assignee_gid) body.assignee = params.assignee_gid
-  body.projects = [params.project_id ?? ASANA_PROJECT_IDS[0] ?? '']
+  body.projects = [projectId]
 
   return asanaFetch<AsanaTask>('/tasks', {
     method: 'POST',

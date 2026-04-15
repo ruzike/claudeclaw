@@ -27,6 +27,7 @@ function okResponse(data: unknown) {
     ok: true,
     status: 200,
     json: () => Promise.resolve({ data }),
+    text: () => Promise.resolve(''),
     headers: { get: () => null },
   } as unknown as Response)
 }
@@ -43,6 +44,10 @@ describe('asana-client', () => {
     expect(projects).toHaveLength(2)
     expect(projects[0].name).toBe('Project 1')
     expect(mockFetch).toHaveBeenCalledTimes(2)
+    const [url1] = mockFetch.mock.calls[0] as [string]
+    const [url2] = mockFetch.mock.calls[1] as [string]
+    expect(url1).toContain('/projects/proj1')
+    expect(url2).toContain('/projects/proj2')
   })
 
   it('createTask posts to Asana and returns gid', async () => {
@@ -77,5 +82,19 @@ describe('asana-client', () => {
     const { getValidToken } = await import('../src/asana-oauth.js')
     vi.mocked(getValidToken).mockResolvedValueOnce(null)
     await expect(listProjects()).rejects.toThrow('Asana не авторизован')
+  })
+
+  it('retries on 429 and succeeds on second attempt', async () => {
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 429,
+        headers: { get: (h: string) => h === 'Retry-After' ? '0' : null },
+      } as unknown as Response)
+      .mockResolvedValueOnce(okResponse({ gid: 't1', completed: true }))
+
+    const result = await completeTask('t1')
+    expect(result.gid).toBe('t1')
+    expect(mockFetch).toHaveBeenCalledTimes(2)
   })
 })
