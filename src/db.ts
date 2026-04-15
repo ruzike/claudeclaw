@@ -138,6 +138,23 @@ export function initDatabase(): void {
       created_at  INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_tasks_due ON scheduled_tasks(status, next_run);
+
+    CREATE TABLE IF NOT EXISTS asana_tokens (
+      id            INTEGER PRIMARY KEY,
+      access_token  TEXT    NOT NULL,
+      refresh_token TEXT    NOT NULL,
+      expires_at    INTEGER NOT NULL,
+      user_gid      TEXT    NOT NULL,
+      created_at    INTEGER DEFAULT (unixepoch())
+    );
+
+    CREATE TABLE IF NOT EXISTS asana_webhooks (
+      id           TEXT PRIMARY KEY,
+      resource_gid TEXT    NOT NULL,
+      secret       TEXT    NOT NULL,
+      active       INTEGER NOT NULL DEFAULT 1,
+      created_at   INTEGER DEFAULT (unixepoch())
+    );
   `)
 
   migrateSchema(db)
@@ -324,6 +341,82 @@ export function setTaskStatus(id: string, status: 'active' | 'paused'): boolean 
 export function deleteTask(id: string): boolean {
   const info = getDb().prepare('DELETE FROM scheduled_tasks WHERE id = ?').run(id)
   return info.changes > 0
+}
+
+// ─── asana tokens ─────────────────────────────────────────────────────
+
+export interface AsanaTokenRow {
+  id: number
+  access_token: string
+  refresh_token: string
+  expires_at: number
+  user_gid: string
+  created_at: number
+}
+
+export function getAsanaToken(): AsanaTokenRow | null {
+  return (
+    (getDb()
+      .prepare('SELECT * FROM asana_tokens ORDER BY id DESC LIMIT 1')
+      .get() as AsanaTokenRow | undefined) ?? null
+  )
+}
+
+export function saveAsanaToken(
+  accessToken: string,
+  refreshToken: string,
+  expiresAt: number,
+  userGid: string
+): void {
+  const db = getDb()
+  db.prepare('DELETE FROM asana_tokens').run()
+  db.prepare(
+    `INSERT INTO asana_tokens (access_token, refresh_token, expires_at, user_gid)
+     VALUES (?, ?, ?, ?)`
+  ).run(accessToken, refreshToken, expiresAt, userGid)
+}
+
+export function updateAsanaAccessToken(accessToken: string, expiresAt: number): void {
+  getDb()
+    .prepare(
+      `UPDATE asana_tokens
+       SET access_token = ?, expires_at = ?
+       WHERE id = (SELECT MAX(id) FROM asana_tokens)`
+    )
+    .run(accessToken, expiresAt)
+}
+
+// ─── asana webhooks ───────────────────────────────────────────────────
+
+export interface AsanaWebhookRow {
+  id: string
+  resource_gid: string
+  secret: string
+  active: number
+  created_at: number
+}
+
+export function saveAsanaWebhook(id: string, resourceGid: string, secret: string): void {
+  getDb()
+    .prepare(
+      `INSERT INTO asana_webhooks (id, resource_gid, secret, active)
+       VALUES (?, ?, ?, 1)
+       ON CONFLICT(id) DO UPDATE SET secret = excluded.secret, active = 1`
+    )
+    .run(id, resourceGid, secret)
+}
+
+export function getAsanaWebhookSecret(webhookId: string): string | null {
+  const row = getDb()
+    .prepare('SELECT secret FROM asana_webhooks WHERE id = ? AND active = 1')
+    .get(webhookId) as { secret: string } | undefined
+  return row?.secret ?? null
+}
+
+export function listAsanaWebhooks(): AsanaWebhookRow[] {
+  return getDb()
+    .prepare('SELECT * FROM asana_webhooks WHERE active = 1')
+    .all() as AsanaWebhookRow[]
 }
 
 export function closeDb(): void {

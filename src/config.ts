@@ -19,6 +19,17 @@ export const AGENTS_DIR = path.join(PROJECT_ROOT, 'agents')
 export const MAX_MESSAGE_LENGTH = 4096
 export const TYPING_REFRESH_MS = 4000
 
+export const ASANA_CLIENT_ID     = env['ASANA_CLIENT_ID']     ?? ''
+export const ASANA_CLIENT_SECRET = env['ASANA_CLIENT_SECRET'] ?? ''
+export const ASANA_REDIRECT_URI  = env['ASANA_REDIRECT_URI']  ?? ''
+export const ASANA_WEBHOOK_PORT  = Number(env['ASANA_WEBHOOK_PORT'] ?? '3456')
+
+// Comma-separated list of Asana project GIDs to expose to agents
+export const ASANA_PROJECT_IDS: string[] = (env['ASANA_PROJECT_IDS'] ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
+
 export function requireTelegramToken(): string {
   if (!TELEGRAM_BOT_TOKEN) {
     throw new Error(
