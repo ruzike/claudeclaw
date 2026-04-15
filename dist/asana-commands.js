@@ -1,4 +1,4 @@
-import { ASANA_CLIENT_ID, ASANA_REDIRECT_URI, ASANA_PROJECT_IDS, ALLOWED_CHAT_ID } from './config.js';
+import { ASANA_CLIENT_ID, ASANA_WEBHOOK_TARGET, ASANA_PROJECT_IDS, ALLOWED_CHAT_ID } from './config.js';
 import { getAsanaToken, listAsanaWebhooks } from './db.js';
 import { buildAuthUrl, generateState, getValidToken } from './asana-oauth.js';
 import { listProjects, listTasks, createTask, registerWebhook } from './asana-client.js';
@@ -82,12 +82,11 @@ async function handleWebhookRegister(ctx) {
         await ctx.reply('Asana не авторизована. /asana auth');
         return;
     }
-    if (!ASANA_REDIRECT_URI) {
-        await ctx.reply('ASANA_REDIRECT_URI не настроен в .env');
+    if (!ASANA_WEBHOOK_TARGET) {
+        await ctx.reply('ASANA_WEBHOOK_TARGET не настроен в .env (пример: http://62.238.4.201:3456)');
         return;
     }
-    const base = ASANA_REDIRECT_URI.replace('/asana/callback', '');
-    const targetUrl = `${base}/asana/webhook`;
+    const targetUrl = `${ASANA_WEBHOOK_TARGET}/asana/webhook`;
     let registered = 0;
     for (const gid of ASANA_PROJECT_IDS) {
         try {

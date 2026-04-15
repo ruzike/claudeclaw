@@ -18,6 +18,9 @@ export const ASANA_CLIENT_ID = env['ASANA_CLIENT_ID'] ?? '';
 export const ASANA_CLIENT_SECRET = env['ASANA_CLIENT_SECRET'] ?? '';
 export const ASANA_REDIRECT_URI = env['ASANA_REDIRECT_URI'] ?? '';
 export const ASANA_WEBHOOK_PORT = Number(env['ASANA_WEBHOOK_PORT'] ?? '3456');
+// Public base URL for Asana webhook target (must be reachable by Asana servers).
+// Example: http://62.238.4.201:3456
+export const ASANA_WEBHOOK_TARGET = env['ASANA_WEBHOOK_TARGET'] ?? '';
 // Comma-separated list of Asana project GIDs to expose to agents
 export const ASANA_PROJECT_IDS = (env['ASANA_PROJECT_IDS'] ?? '')
     .split(',')

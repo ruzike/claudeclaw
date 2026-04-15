@@ -27,7 +27,15 @@
       "Read(//root/.claude/**)",
       "Skill(update-config)",
       "Bash(sed 's/=\\\\\\(.\\\\{5\\\\}\\\\\\).*/=[HIDDEN_\\\\1...]/g')",
-      "Read(//home/claw/claudeclaw/**)"
+      "Read(//home/claw/claudeclaw/**)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git commit *)",
+      "Bash(npm test *)",
+      "Bash(cat /root/claudeclaw/vitest.config.*)",
+      "Bash(echo \"\")",
+      "Bash(echo \"ASANA_WEBHOOK_TARGET=http://62.238.4.201:3456\")",
+      "Bash(sudo journalctl *)"
     ]
   }
 }
