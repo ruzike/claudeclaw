@@ -1,0 +1,128 @@
+import type { Bot, Context } from 'grammy'
+import { ASANA_CLIENT_ID, ASANA_REDIRECT_URI, ASANA_PROJECT_IDS } from './config.js'
+import { getAsanaToken, listAsanaWebhooks } from './db.js'
+import { buildAuthUrl, generateState, getValidToken } from './asana-oauth.js'
+import { listProjects, listTasks, createTask, registerWebhook } from './asana-client.js'
+import { logger } from './logger.js'
+
+async function handleAuth(ctx: Context): Promise<void> {
+  if (!ASANA_CLIENT_ID) {
+    await ctx.reply('ASANA_CLIENT_ID не настроен. Добавьте в .env и перезапустите.')
+    return
+  }
+  const url = buildAuthUrl(generateState())
+  await ctx.reply(`Откройте ссылку для авторизации Asana:\n\n${url}`)
+}
+
+async function handleStatus(ctx: Context): Promise<void> {
+  const row      = getAsanaToken()
+  const webhooks = listAsanaWebhooks()
+
+  if (!row) { await ctx.reply('Asana не авторизована. Используйте /asana auth'); return }
+
+  const valid  = await getValidToken()
+  const lines  = [
+    `Токен: ${valid ? 'активен' : 'недействителен'}`,
+    `Пользователь: ${row.user_gid}`,
+    `Проектов: ${ASANA_PROJECT_IDS.length}`,
+    `Вебхуки: ${webhooks.length > 0 ? `${webhooks.length} активных` : 'не зарегистрированы'}`,
+  ]
+  await ctx.reply(`<b>Статус Asana</b>\n\n${lines.join('\n')}`, { parse_mode: 'HTML' })
+}
+
+async function handleProjects(ctx: Context): Promise<void> {
+  if (!(await getValidToken())) { await ctx.reply('Asana не авторизована. /asana auth'); return }
+  const projects = await listProjects()
+  if (projects.length === 0) { await ctx.reply('Проекты не найдены. Проверьте ASANA_PROJECT_IDS.'); return }
+  const lines = projects.map((p) => `${p.name} (${p.gid})`)
+  await ctx.reply(`<b>Проекты Asana:</b>\n\n${lines.join('\n')}`, { parse_mode: 'HTML' })
+}
+
+async function handleTasks(ctx: Context, projectName?: string): Promise<void> {
+  if (!(await getValidToken())) { await ctx.reply('Asana не авторизована. /asana auth'); return }
+  await ctx.replyWithChatAction('typing')
+
+  let projectId: string | undefined
+  if (projectName) {
+    const all = await listProjects()
+    projectId = all.find((p) => p.name.toLowerCase().includes(projectName.toLowerCase()))?.gid
+  }
+
+  const tasks = await listTasks({ project_id: projectId })
+  if (tasks.length === 0) { await ctx.reply('Нет открытых задач.'); return }
+
+  const lines = tasks.slice(0, 20).map((t) => {
+    const due      = t.due_on ? `, ${t.due_on}` : ''
+    const assignee = t.assignee ? ` — ${t.assignee.name}` : ''
+    return `${t.name}${assignee}${due}`
+  })
+  const suffix = tasks.length > 20 ? ` (показано 20 из ${tasks.length})` : ''
+  await ctx.reply(`<b>Задачи${suffix}:</b>\n\n${lines.join('\n')}`, { parse_mode: 'HTML' })
+}
+
+async function handleCreate(ctx: Context, name: string): Promise<void> {
+  if (!(await getValidToken())) { await ctx.reply('Asana не авторизована. /asana auth'); return }
+  if (!name.trim()) { await ctx.reply('Укажите название: /asana create <название>'); return }
+  await ctx.replyWithChatAction('typing')
+  const task = await createTask({ name: name.trim() })
+  await ctx.reply(`Задача создана: ${task.name}\n${task.permalink_url ?? ''}`)
+}
+
+async function handleWebhookRegister(ctx: Context): Promise<void> {
+  if (!(await getValidToken())) { await ctx.reply('Asana не авторизована. /asana auth'); return }
+  if (!ASANA_REDIRECT_URI) { await ctx.reply('ASANA_REDIRECT_URI не настроен в .env'); return }
+
+  const base      = ASANA_REDIRECT_URI.replace('/asana/callback', '')
+  const targetUrl = `${base}/asana/webhook`
+  let registered  = 0
+
+  for (const gid of ASANA_PROJECT_IDS) {
+    try {
+      await registerWebhook(gid, targetUrl)
+      registered++
+    } catch (err) {
+      logger.error({ err, gid }, 'webhook registration failed')
+    }
+  }
+
+  await ctx.reply(
+    registered > 0
+      ? `Вебхуки зарегистрированы для ${registered} проект(а).\nTarget: ${targetUrl}`
+      : 'Не удалось зарегистрировать вебхуки. Проверьте логи.'
+  )
+}
+
+export async function handleAsanaCommand(ctx: Context): Promise<void> {
+  const parts = ((ctx.match as string | undefined) ?? '').trim().split(/\s+/)
+  const sub   = parts[0]?.toLowerCase() ?? ''
+  const rest  = parts.slice(1).join(' ')
+
+  try {
+    switch (sub) {
+      case 'auth':    return await handleAuth(ctx)
+      case 'status':  return await handleStatus(ctx)
+      case 'projects':return await handleProjects(ctx)
+      case 'tasks':   return await handleTasks(ctx, rest || undefined)
+      case 'create':  return await handleCreate(ctx, rest)
+      case 'webhook':
+        if (parts[1] === 'register') return await handleWebhookRegister(ctx)
+        await ctx.reply('Использование: /asana webhook register')
+        return
+      default:
+        await ctx.reply(
+          '<b>Команды Asana:</b>\n' +
+          '/asana auth\n/asana status\n/asana projects\n' +
+          '/asana tasks [проект]\n/asana create &lt;название&gt;\n' +
+          '/asana webhook register',
+          { parse_mode: 'HTML' }
+        )
+    }
+  } catch (err) {
+    logger.error({ err, sub }, 'asana command failed')
+    await ctx.reply(`Ошибка: ${(err as Error).message}`)
+  }
+}
+
+export function registerAsanaCommands(bot: Bot): void {
+  bot.command('asana', handleAsanaCommand)
+}

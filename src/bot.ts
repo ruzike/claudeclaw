@@ -16,6 +16,7 @@ import {
   buildDocumentMessage,
 } from './media.js'
 import { logger } from './logger.js'
+import { registerAsanaCommands } from './asana-commands.js'
 
 // ─── formatting ───────────────────────────────────────────────────────
 export function formatForTelegram(input: string): string {
@@ -104,6 +105,7 @@ export function createBot(): Bot {
         'Commands:\n' +
         '/agents — list available agents\n' +
         '/agent &lt;id&gt; — switch active agent\n' +
+        '/asana — Asana task management\n' +
         '/chatid — show your chat ID\n' +
         '/newchat — clear current agent session\n' +
         '/forget — clear current agent session',
@@ -130,6 +132,8 @@ export function createBot(): Bot {
     clearSession(String(ctx.chat.id), agentId)
     await ctx.reply('Session cleared.')
   })
+
+  registerAsanaCommands(bot)
 
   bot.command('agents', async (ctx) => {
     if (!isAuthorised(ctx.chat.id)) return
