@@ -30,6 +30,7 @@ describe('buildAsanaContext', () => {
 
   it('returns task list when connected', async () => {
     const ctx = await buildAsanaContext()
+    expect(ctx).toContain('[ASANA CONTEXT')
     expect(ctx).toContain('Чертежи')
     expect(ctx).toContain('Мирас')
     expect(ctx).toContain('t1')
@@ -78,6 +79,11 @@ describe('executeAsanaCommand', () => {
   it('create_task without name returns error', async () => {
     const result = await executeAsanaCommand({ action: 'create_task', params: {} })
     expect(result).toContain('name')
+  })
+
+  it('update_task without task_id returns error', async () => {
+    const result = await executeAsanaCommand({ action: 'update_task', params: {} })
+    expect(result).toContain('task_id')
   })
 
   it('unknown action returns error', async () => {

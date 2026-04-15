@@ -266,16 +266,20 @@ async function handleMessage(ctx: Context, rawText: string): Promise<void> {
     const reply = text?.trim() || '(no output)'
     await saveConversationTurn(chatId, rawText, reply, agentId)
 
-    // Execute any Asana commands found in the agent's response
-    const asanaCmds = parseAsanaCommands(reply)
+    // Strip [ASANA:...] command tokens before displaying to user
+    const cleanReply = reply.replace(/\[ASANA:[a-z_]+:[^\]]*\]/g, '').trim() || '(no output)'
+
+    // Send agent reply first
+    const formatted = formatForTelegram(cleanReply)
+    for (const chunk of splitMessage(formatted)) {
+      await ctx.reply(chunk, { parse_mode: 'HTML' })
+    }
+
+    // Then execute any Asana commands and send results
+    const asanaCmds = parseAsanaCommands(reply)  // parse from original reply, not cleaned
     for (const cmd of asanaCmds) {
       const result = await executeAsanaCommand(cmd)
       await ctx.reply(result)
-    }
-
-    const formatted = formatForTelegram(reply)
-    for (const chunk of splitMessage(formatted)) {
-      await ctx.reply(chunk, { parse_mode: 'HTML' })
     }
   } catch (err) {
     logger.error({ err }, 'handleMessage failed')
