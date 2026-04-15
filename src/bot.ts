@@ -17,6 +17,7 @@ import {
 } from './media.js'
 import { logger } from './logger.js'
 import { registerAsanaCommands } from './asana-commands.js'
+import { parseAsanaCommands, executeAsanaCommand } from './asana-tools.js'
 
 // ─── formatting ───────────────────────────────────────────────────────
 export function formatForTelegram(input: string): string {
@@ -264,6 +265,13 @@ async function handleMessage(ctx: Context, rawText: string): Promise<void> {
 
     const reply = text?.trim() || '(no output)'
     await saveConversationTurn(chatId, rawText, reply, agentId)
+
+    // Execute any Asana commands found in the agent's response
+    const asanaCmds = parseAsanaCommands(reply)
+    for (const cmd of asanaCmds) {
+      const result = await executeAsanaCommand(cmd)
+      await ctx.reply(result)
+    }
 
     const formatted = formatForTelegram(reply)
     for (const chunk of splitMessage(formatted)) {

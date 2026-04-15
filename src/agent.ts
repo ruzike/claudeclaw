@@ -2,21 +2,28 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import { PROJECT_ROOT, TYPING_REFRESH_MS } from './config.js'
 import { loadSoulMd, DEFAULT_AGENT_ID } from './agent-registry.js'
 import { logger } from './logger.js'
+import { buildAsanaContext } from './asana-tools.js'
 
 export interface AgentResult {
   text: string | null
   newSessionId?: string
 }
 
-function buildMessage(userMessage: string, agentId: string): string {
-  const soul = loadSoulMd(agentId)
-  if (!soul.trim()) return userMessage
-  return (
-    'You MUST follow these instructions at all times, this is your identity and personality:\n\n' +
-    soul +
-    '\n\n---\nUser message:\n' +
-    userMessage
-  )
+async function buildMessage(userMessage: string, agentId: string): Promise<string> {
+  const soul     = loadSoulMd(agentId)
+  const asanaCtx = await buildAsanaContext()
+
+  const parts: string[] = []
+  if (soul.trim()) {
+    parts.push(
+      'You MUST follow these instructions at all times, this is your identity and personality:\n\n' +
+      soul
+    )
+  }
+  if (asanaCtx) parts.push(asanaCtx)
+  parts.push('---\nUser message:\n' + userMessage)
+
+  return parts.join('\n\n')
 }
 
 export async function runAgent(
@@ -26,7 +33,7 @@ export async function runAgent(
   agentId: string = DEFAULT_AGENT_ID
 ): Promise<AgentResult> {
   logger.info({ agentId }, 'running agent')
-  const prompt = buildMessage(message, agentId)
+  const prompt = await buildMessage(message, agentId)
 
   let typingTimer: NodeJS.Timeout | null = null
   if (onTyping) {
