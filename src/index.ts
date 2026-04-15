@@ -6,6 +6,8 @@ import { runDecaySweep } from './memory.js'
 import { cleanupOldUploads } from './media.js'
 import { createBot, sendTelegramMessage } from './bot.js'
 import { initScheduler, stopScheduler } from './scheduler.js'
+import { startAsanaWebhookServer } from './asana-webhook.js'
+import type http from 'node:http'
 import { logger } from './logger.js'
 
 function ensureDirs(): void {
@@ -77,6 +79,13 @@ async function main(): Promise<void> {
 
   const bot = createBot()
 
+  let webhookServer: http.Server | null = null
+  try {
+    webhookServer = startAsanaWebhookServer()
+  } catch (err) {
+    logger.warn({ err }, 'asana webhook server failed to start (non-fatal)')
+  }
+
   initScheduler(async (chatId, text) => {
     await sendTelegramMessage(chatId, text)
   })
@@ -85,6 +94,7 @@ async function main(): Promise<void> {
     logger.info({ signal }, 'shutting down')
     clearInterval(decayTimer)
     stopScheduler()
+    if (webhookServer) webhookServer.close()
     bot
       .stop()
       .catch(() => {})
