@@ -1,5 +1,5 @@
 import { ASANA_CLIENT_ID, ASANA_WEBHOOK_TARGET, ASANA_PROJECT_IDS, ALLOWED_CHAT_ID } from './config.js';
-import { getAsanaToken, listAsanaWebhooks } from './db.js';
+import { getAsanaToken, listAsanaWebhooks, saveAsanaWebhook } from './db.js';
 import { buildAuthUrl, generateState, getValidToken } from './asana-oauth.js';
 import { listProjects, listTasks, createTask, registerWebhook } from './asana-client.js';
 import { logger } from './logger.js';
@@ -90,7 +90,9 @@ async function handleWebhookRegister(ctx) {
     let registered = 0;
     for (const gid of ASANA_PROJECT_IDS) {
         try {
-            await registerWebhook(gid, targetUrl);
+            const webhook = await registerWebhook(gid, targetUrl);
+            // Save with empty secret placeholder; handshake handler fills it in
+            saveAsanaWebhook(webhook.gid, gid, '');
             registered++;
         }
         catch (err) {

@@ -270,9 +270,16 @@ async function handleMessage(ctx: Context, rawText: string): Promise<void> {
     const cleanReply = reply.replace(/\[ASANA:[a-z_]+:[^\]]*\]/g, '').trim() || '(no output)'
 
     // Send agent reply first
-    const formatted = formatForTelegram(cleanReply)
-    for (const chunk of splitMessage(formatted)) {
-      await ctx.reply(chunk, { parse_mode: 'HTML' })
+    try {
+      const formatted = formatForTelegram(cleanReply)
+      for (const chunk of splitMessage(formatted)) {
+        await ctx.reply(chunk, { parse_mode: 'HTML' })
+      }
+    } catch {
+      // HTML markup broken — fallback to plaintext
+      for (const chunk of splitMessage(cleanReply)) {
+        await ctx.reply(chunk)
+      }
     }
 
     // Then execute any Asana commands and send results

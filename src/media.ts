@@ -12,6 +12,8 @@ function sanitizeFilename(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 120)
 }
 
+const MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024  // 10 MB
+
 function httpsGet(url: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     https
@@ -21,7 +23,16 @@ function httpsGet(url: string): Promise<Buffer> {
           return
         }
         const chunks: Buffer[] = []
-        res.on('data', (c) => chunks.push(c as Buffer))
+        let total = 0
+        res.on('data', (c: Buffer) => {
+          total += c.length
+          if (total > MAX_DOWNLOAD_BYTES) {
+            res.destroy()
+            reject(new Error(`File too large (max ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB)`))
+            return
+          }
+          chunks.push(c)
+        })
         res.on('end', () => resolve(Buffer.concat(chunks)))
         res.on('error', reject)
       })
@@ -89,11 +100,6 @@ export function buildDocumentMessage(
     ? `[Document "${filename}" attached — caption: ${caption}]`
     : `[Document "${filename}" attached]`
   return `${header}\nLocal path: ${localPath}\n\nRead the file and respond to its contents.`
-}
-
-export function buildVideoMessage(localPath: string, caption?: string): string {
-  const header = caption ? `[Video attached — caption: ${caption}]` : '[Video attached]'
-  return `${header}\nLocal path: ${localPath}\n\nUse the gemini-api-dev skill with GOOGLE_API_KEY from .env to analyze the video.`
 }
 
 export function cleanupOldUploads(maxAgeMs = 24 * 60 * 60 * 1000): void {

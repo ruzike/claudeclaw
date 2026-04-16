@@ -10,6 +10,7 @@ function ensureUploadsDir() {
 function sanitizeFilename(name) {
     return name.replace(/[^a-zA-Z0-9._-]/g, '-').slice(0, 120);
 }
+const MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 function httpsGet(url) {
     return new Promise((resolve, reject) => {
         https
@@ -19,7 +20,16 @@ function httpsGet(url) {
                 return;
             }
             const chunks = [];
-            res.on('data', (c) => chunks.push(c));
+            let total = 0;
+            res.on('data', (c) => {
+                total += c.length;
+                if (total > MAX_DOWNLOAD_BYTES) {
+                    res.destroy();
+                    reject(new Error(`File too large (max ${MAX_DOWNLOAD_BYTES / 1024 / 1024} MB)`));
+                    return;
+                }
+                chunks.push(c);
+            });
             res.on('end', () => resolve(Buffer.concat(chunks)));
             res.on('error', reject);
         })
@@ -68,10 +78,6 @@ export function buildDocumentMessage(localPath, filename, caption) {
         ? `[Document "${filename}" attached — caption: ${caption}]`
         : `[Document "${filename}" attached]`;
     return `${header}\nLocal path: ${localPath}\n\nRead the file and respond to its contents.`;
-}
-export function buildVideoMessage(localPath, caption) {
-    const header = caption ? `[Video attached — caption: ${caption}]` : '[Video attached]';
-    return `${header}\nLocal path: ${localPath}\n\nUse the gemini-api-dev skill with GOOGLE_API_KEY from .env to analyze the video.`;
 }
 export function cleanupOldUploads(maxAgeMs = 24 * 60 * 60 * 1000) {
     if (!fs.existsSync(UPLOADS_DIR))

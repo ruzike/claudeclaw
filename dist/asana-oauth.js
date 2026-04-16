@@ -86,6 +86,17 @@ export async function getValidToken() {
         return null;
     }
 }
+const pendingStates = new Set();
+const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 export function generateState() {
-    return crypto.randomBytes(16).toString('hex');
+    const state = crypto.randomBytes(16).toString('hex');
+    pendingStates.add(state);
+    setTimeout(() => pendingStates.delete(state), STATE_TTL_MS);
+    return state;
+}
+export function consumeState(state) {
+    if (!pendingStates.has(state))
+        return false;
+    pendingStates.delete(state);
+    return true;
 }

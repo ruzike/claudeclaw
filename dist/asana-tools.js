@@ -41,7 +41,8 @@ export function parseAsanaCommands(text) {
     let m;
     while ((m = re.exec(text)) !== null) {
         const params = {};
-        for (const pair of m[2].split(',')) {
+        // Use ';' as separator so task names with commas parse correctly
+        for (const pair of m[2].split(';')) {
             const eq = pair.indexOf('=');
             if (eq === -1)
                 continue;

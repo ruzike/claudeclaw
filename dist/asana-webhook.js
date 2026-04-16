@@ -1,8 +1,8 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { ASANA_WEBHOOK_PORT, ALLOWED_CHAT_ID } from './config.js';
-import { exchangeCode } from './asana-oauth.js';
-import { getAsanaWebhookSecret } from './db.js';
+import { exchangeCode, consumeState } from './asana-oauth.js';
+import { getAnyAsanaWebhookSecret, updateMostRecentWebhookSecret } from './db.js';
 import { sendTelegramMessage } from './bot.js';
 import { logger } from './logger.js';
 function verifySignature(secret, body, signature) {
@@ -17,10 +17,16 @@ function verifySignature(secret, body, signature) {
 async function handleOAuthCallback(req, res) {
     const url = new URL(req.url ?? '/', `http://localhost`);
     const code = url.searchParams.get('code');
+    const state = url.searchParams.get('state');
     const error = url.searchParams.get('error');
     if (error || !code) {
         res.writeHead(400, { 'Content-Type': 'text/plain' });
         res.end(`OAuth error: ${error ?? 'missing code'}`);
+        return;
+    }
+    if (!state || !consumeState(state)) {
+        res.writeHead(400, { 'Content-Type': 'text/plain' });
+        res.end('Invalid or expired state parameter');
         return;
     }
     try {
@@ -50,31 +56,30 @@ async function handleWebhookEvent(req, res) {
     if (hookSecret) {
         const s = Array.isArray(hookSecret) ? hookSecret[0] : hookSecret;
         logger.info('asana webhook handshake received');
+        updateMostRecentWebhookSecret(s);
         res.writeHead(200, { 'X-Hook-Secret': s });
         res.end();
         return;
     }
     const body = await readBody(req);
     const signature = req.headers['x-hook-signature'];
-    const requestId = req.headers['x-asana-request-id'];
-    if (!signature || !requestId) {
+    if (!signature) {
         res.writeHead(400);
-        res.end('Missing headers');
+        res.end('Missing signature header');
         return;
     }
     const sigStr = Array.isArray(signature) ? signature[0] : signature;
-    const idStr = Array.isArray(requestId) ? requestId[0] : requestId;
     // Asana may prefix the signature with 'sha256='
     const sigHex = sigStr.startsWith('sha256=') ? sigStr.slice(7) : sigStr;
-    const secret = getAsanaWebhookSecret(idStr);
+    const secret = getAnyAsanaWebhookSecret();
     if (!secret) {
-        logger.warn({ webhookId: idStr }, 'asana webhook: unknown request id, rejecting');
+        logger.warn('asana webhook: no registered webhooks with secret, rejecting');
         res.writeHead(401);
-        res.end('Unknown webhook');
+        res.end('No active webhooks');
         return;
     }
     if (!verifySignature(secret, body, sigHex)) {
-        logger.warn({ webhookId: idStr }, 'asana webhook signature mismatch');
+        logger.warn('asana webhook signature mismatch');
         res.writeHead(401);
         res.end('Invalid signature');
         return;

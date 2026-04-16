@@ -115,6 +115,18 @@ export async function getValidToken(): Promise<string | null> {
   }
 }
 
+const pendingStates = new Set<string>()
+const STATE_TTL_MS  = 10 * 60 * 1000  // 10 minutes
+
 export function generateState(): string {
-  return crypto.randomBytes(16).toString('hex')
+  const state = crypto.randomBytes(16).toString('hex')
+  pendingStates.add(state)
+  setTimeout(() => pendingStates.delete(state), STATE_TTL_MS)
+  return state
+}
+
+export function consumeState(state: string): boolean {
+  if (!pendingStates.has(state)) return false
+  pendingStates.delete(state)
+  return true
 }

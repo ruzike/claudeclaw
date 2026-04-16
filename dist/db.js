@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import path from 'node:path';
 import Database from 'better-sqlite3';
 import { DB_PATH, STORE_DIR } from './config.js';
 import { logger } from './logger.js';
@@ -279,6 +278,20 @@ export function getAsanaWebhookSecret(webhookId) {
         .get(webhookId);
     return row?.secret ?? null;
 }
+// Returns secret from any active registered webhook (for event signature verification).
+// We register one webhook per project, so any active secret is the right one.
+export function getAnyAsanaWebhookSecret() {
+    const row = getDb()
+        .prepare("SELECT secret FROM asana_webhooks WHERE active = 1 AND secret != '' ORDER BY created_at DESC LIMIT 1")
+        .get();
+    return row?.secret ?? null;
+}
+// Saves the handshake secret into the most recently created webhook row (placeholder '').
+export function updateMostRecentWebhookSecret(secret) {
+    getDb()
+        .prepare("UPDATE asana_webhooks SET secret = ? WHERE active = 1 AND secret = '' ORDER BY rowid DESC LIMIT 1")
+        .run(secret);
+}
 export function listAsanaWebhooks() {
     return getDb()
         .prepare('SELECT * FROM asana_webhooks WHERE active = 1')
@@ -290,4 +303,3 @@ export function closeDb() {
         dbInstance = null;
     }
 }
-void path;
