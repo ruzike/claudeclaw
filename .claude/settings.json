@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(sudo ls *)",
+      "Bash(sudo grep *)",
+      "Bash(python3 -c \"import requests; print\\('requests OK'\\)\")",
+      "Bash(sudo -u claw python3 -c \"import requests; import sqlite3; print\\('prod python ok'\\)\")",
+      "Bash(chmod +x /root/claudeclaw/skills/asana/scripts/asana.py)",
+      "Bash(python3 /root/claudeclaw/skills/asana/scripts/asana.py --help)",
+      "Bash(sudo python3 *)"
+    ]
+  }
+}

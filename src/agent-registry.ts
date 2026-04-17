@@ -14,7 +14,7 @@ export interface AgentConfig {
 
 export const DEFAULT_AGENT_ID = 'assistant'
 
-const DEFAULT_MODEL = 'claude-opus-4-6'
+const DEFAULT_MODEL = 'claude-opus-4-7'
 const DEFAULT_TEMPERATURE = 1.0
 
 // Human-readable display names for known agents

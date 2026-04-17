@@ -287,15 +287,30 @@ export function getAnyAsanaWebhookSecret() {
     return row?.secret ?? null;
 }
 // Saves the handshake secret into the most recently created webhook row (placeholder '').
+// SQLite does not support ORDER BY/LIMIT in UPDATE, so use a subquery.
 export function updateMostRecentWebhookSecret(secret) {
     getDb()
-        .prepare("UPDATE asana_webhooks SET secret = ? WHERE active = 1 AND secret = '' ORDER BY rowid DESC LIMIT 1")
+        .prepare(`UPDATE asana_webhooks SET secret = ? WHERE id = (
+      SELECT id FROM asana_webhooks WHERE active = 1 AND secret = '' ORDER BY rowid DESC LIMIT 1
+    )`)
         .run(secret);
+}
+// Renames a webhook row id (used to swap placeholder → real GID after API call).
+export function updateWebhookId(oldId, newId) {
+    getDb()
+        .prepare('UPDATE asana_webhooks SET id = ? WHERE id = ?')
+        .run(newId, oldId);
 }
 export function listAsanaWebhooks() {
     return getDb()
         .prepare('SELECT * FROM asana_webhooks WHERE active = 1')
         .all();
+}
+export function deactivateAsanaWebhook(id) {
+    const info = getDb()
+        .prepare('UPDATE asana_webhooks SET active = 0 WHERE id = ?')
+        .run(id);
+    return info.changes > 0;
 }
 export function closeDb() {
     if (dbInstance) {

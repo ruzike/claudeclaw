@@ -3,7 +3,7 @@ import path from 'node:path';
 import { AGENTS_DIR, CLAUDE_MD_PATH } from './config.js';
 import { logger } from './logger.js';
 export const DEFAULT_AGENT_ID = 'assistant';
-const DEFAULT_MODEL = 'claude-opus-4-6';
+const DEFAULT_MODEL = 'claude-opus-4-7';
 const DEFAULT_TEMPERATURE = 1.0;
 // Human-readable display names for known agents
 const AGENT_NAMES = {

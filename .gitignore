@@ -7,3 +7,7 @@ dist.bak/
 .env
 store/claudeclaw.pid
 workspace/uploads/
+.claude/settings.local.json
+**/*.local.*
+trello-config.json
+worksection-config.json

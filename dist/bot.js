@@ -8,7 +8,7 @@ import { getActiveAgent, setActiveAgent } from './router.js';
 import { transcribeAudio } from './voice.js';
 import { downloadMedia, buildPhotoMessage, buildDocumentMessage, } from './media.js';
 import { logger } from './logger.js';
-import { registerAsanaCommands } from './asana-commands.js';
+import { registerAsanaCommands, tryAsanaAttachCaption } from './asana-commands.js';
 import { parseAsanaCommands, executeAsanaCommand } from './asana-tools.js';
 // ─── formatting ───────────────────────────────────────────────────────
 export function formatForTelegram(input) {
@@ -171,6 +171,8 @@ export function createBot() {
             if (!photo)
                 return;
             const localPath = await downloadMedia(token, photo.file_id, 'photo.jpg');
+            if (await tryAsanaAttachCaption(ctx, localPath, ctx.message.caption, 'photo.jpg'))
+                return;
             const msg = buildPhotoMessage(localPath, ctx.message.caption);
             await handleMessage(ctx, msg);
         }
@@ -185,7 +187,10 @@ export function createBot() {
         try {
             const doc = ctx.message.document;
             const localPath = await downloadMedia(token, doc.file_id, doc.file_name);
-            const msg = buildDocumentMessage(localPath, doc.file_name ?? 'document', ctx.message.caption);
+            const filename = doc.file_name ?? 'document';
+            if (await tryAsanaAttachCaption(ctx, localPath, ctx.message.caption, filename))
+                return;
+            const msg = buildDocumentMessage(localPath, filename, ctx.message.caption);
             await handleMessage(ctx, msg);
         }
         catch (err) {

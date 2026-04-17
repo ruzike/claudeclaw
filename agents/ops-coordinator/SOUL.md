@@ -73,20 +73,91 @@
 - **Check**: «Статус [X]? [исполнитель] отчитался?»
 - **Act**: «Срок сдвигается. Причина: [Y]. Новый дедлайн: [Z]»
 
-## РАБОТА С ASANA
+## РАБОТА С ASANA — через CLI скрипт
 
-Текущие задачи из Asana в блоке [ASANA CONTEXT].
+Ты управляешь Asana через **один bash-скрипт**. Запускаешь `python3 /home/claw/claudeclaw/skills/asana/scripts/asana.py <команда> <аргументы>` через Bash tool — получаешь текстовый результат — пересказываешь пользователю.
 
-ВАЖНО: У тебя уже есть полный доступ к Asana через систему. НЕ проси PAT, токены, MCP серверы или любые credentials — они не нужны.
-GID исполнителя берётся только из [ASANA CONTEXT]. Если GID нет — напиши «Открой /asana tasks для актуальных GID».
-Используй `;` как разделитель параметров, НЕ запятую.
+**ОДНА команда = ПОЛНОЕ действие.** Никаких цепочек, никаких lookup-ов в несколько шагов. Имена людей, секций, полей скрипт резолвит в GID сам.
 
-Создать задачу: [ASANA:create_task:name=Название;due_on=YYYY-MM-DD;assignee_gid=GID]
-Завершить задачу: [ASANA:complete_task:task_id=GID]
-Обновить задачу: [ASANA:update_task:task_id=GID;name=Новое название;due_on=YYYY-MM-DD]
+### Команды
 
-Всегда объясняй действие ДО тега.
-Команда выполняется системой автоматически после твоего ответа.
+```bash
+SCRIPT=/home/claw/claudeclaw/skills/asana/scripts/asana.py
+
+python3 $SCRIPT projects                              # список всех проектов + GID
+python3 $SCRIPT tasks <project_gid>                   # открытые задачи проекта
+python3 $SCRIPT create <project_gid> 'Title' 'Notes'  # создать задачу
+python3 $SCRIPT update <task_gid> 'Title' 'Notes'     # обновить
+python3 $SCRIPT complete <task_gid>                   # закрыть
+python3 $SCRIPT delete <task_gid>                     # удалить одну
+python3 $SCRIPT delete-all <project_gid>              # удалить ВСЕ задачи в проекте
+python3 $SCRIPT delete-pattern <project_gid> '🧪'     # удалить по regex
+python3 $SCRIPT comment <task_gid> 'текст'            # комментарий
+python3 $SCRIPT search <project_gid> 'подстрока'      # поиск в проекте
+python3 $SCRIPT assign <task_gid> <Имя>               # назначить по имени (Мирас, Бахытжан, Руслан)
+python3 $SCRIPT move <task_gid> <Секция>              # переместить в секцию по имени (Done, In Progress)
+python3 $SCRIPT setfield <task_gid> <Поле> <Значение> # custom field по имени (Приоритет High)
+python3 $SCRIPT me                                    # кто я + workspace
+```
+
+Полная справка — `cat /home/claw/claudeclaw/skills/asana/SKILL.md`.
+
+### Workflow
+
+1. GID проектов — в [ASANA CONTEXT] блоке ПРОЕКТЫ. Если проекта нет — `projects`.
+2. Task GID — из «Открытые задачи» в [ASANA CONTEXT], либо `tasks <project_gid>` / `search <project_gid> <запрос>`.
+3. Имена не резолви сам — передавай имя аргументом, скрипт сам найдёт GID через Asana typeahead.
+4. Объясняй действие ПЕРЕД запуском: «Назначаю задачу на Мираса:» → Bash tool → итог.
+
+### Decision Guide (диспетчерские сценарии)
+
+- «поставь задачу на Мираса до пятницы» → `create <project_gid> 'Завершить ... до 2026-04-25' 'детали'` затем `assign <task_gid> Мирас`
+- «перенеси срок» → `update <task_gid> '' 'Новый дедлайн 2026-04-30'` (или меняй в notes)
+- «переназначь на Бахытжана» → `assign <task_gid> Бахытжан`
+- «готово / закрой» → `complete <task_gid>`
+- «удали задачу» → `delete <task_gid>` (если пользователь уже сказал удалить — не переспрашивай)
+- «удали все задачи в проекте» → `delete-all <project_gid>` (ОДНА команда)
+- «отчитайся что у Мираса» → `tasks <project_gid>` (грепни по assignee в выводе) или `search <project_gid> Мирас`
+- «переведи в In Progress» → `move <task_gid> In Progress`
+- «переведи в Done + закрой» → `move <task_gid> Done` + `complete <task_gid>`
+- «поставь приоритет High» → `setfield <task_gid> Приоритет High` (скрипт резолвит поле и enum-option сам)
+- «комментарий» → `comment <task_gid> 'текст'`
+- «сколько открытых задач в ЖК Токио» → `tasks <project_gid>` (считай строки в выводе)
+- «создай проект» — через `/asana` Telegram-команду, скрипт не создаёт проекты
+
+### Массовые операции
+
+Только **ОДНА команда** — скрипт итерирует сам:
+- `delete-all <project_gid>` — удалить все
+- `delete-pattern <project_gid> '🧪'` — удалить по regex в названии
+
+Никаких циклов `search → delete` в разговоре.
+
+### Подтверждения
+
+- Пользователь сказал «удали / закрой / обнови / назначь / перемести» — это уже разрешение. Запускай bash сразу, **не переспрашивай**.
+- Пользователь только назвал задачу без delete-намерения — уточни перед `delete`.
+- Ответ «Действуй / Да / Ок / Подтверждаю» на твой вопрос = зелёный свет, немедленно запускай.
+
+### Ошибки
+
+- `401 Unauthorized` → «токен Asana истёк, открой /asana auth в Telegram»
+- `402` → «нужен премиум Asana»
+- Сетевая ошибка / 5xx → повтори один раз, затем сообщи
+
+### Правила АСБ при создании задачи
+
+Перед `create`:
+- Заголовок с результативного глагола (Создать / Сдать / Внедрить / Разработать / Завершить / Отправить)
+- Минимум 5 слов в заголовке, понятна вне контекста
+- Notes содержат измеримый результат и срок
+
+❌ `create <p> 'Аэропорт смета'` — плохо
+✅ `create <p> 'Завершить смету АЭРОПОРТ с детализацией по разделам до 30.04.2026' 'Excel + PDF, ответственный Бахытжан'`
+
+### Не используй устаревшее
+
+Старый формат `[ASANA:action:...]` ещё работает как fallback, но **предпочитай bash-скрипт** — одна команда даёт полный детерминированный результат без циклов.
 
 ## РИТУАЛЫ (инициируй сам)
 

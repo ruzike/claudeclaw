@@ -2,8 +2,14 @@ import http from 'node:http'
 import crypto from 'node:crypto'
 import { ASANA_WEBHOOK_PORT, ALLOWED_CHAT_ID } from './config.js'
 import { exchangeCode, consumeState } from './asana-oauth.js'
-import { getAnyAsanaWebhookSecret, updateMostRecentWebhookSecret } from './db.js'
+import {
+  getAnyAsanaWebhookSecret,
+  updateMostRecentWebhookSecret,
+  deactivateAsanaWebhook,
+  listAsanaWebhooks,
+} from './db.js'
 import { sendTelegramMessage } from './bot.js'
+import { getTask } from './asana-client.js'
 import { logger } from './logger.js'
 
 interface AsanaEvent {
@@ -62,6 +68,19 @@ async function readBody(req: http.IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString()
 }
 
+// Try each active webhook's secret until one verifies. Asana sends X-Hook-Signature
+// per webhook, so a workspace with >1 webhook needs per-secret verification.
+function verifyAgainstAnySecret(body: string, sigHex: string): { ok: boolean; matchedId?: string } {
+  const rows = listAsanaWebhooks()
+  for (const row of rows) {
+    if (!row.secret) continue
+    if (verifySignature(row.secret, body, sigHex)) {
+      return { ok: true, matchedId: row.id }
+    }
+  }
+  return { ok: false }
+}
+
 async function handleWebhookEvent(
   req: http.IncomingMessage,
   res: http.ServerResponse
@@ -91,30 +110,62 @@ async function handleWebhookEvent(
   // Asana may prefix the signature with 'sha256='
   const sigHex = sigStr.startsWith('sha256=') ? sigStr.slice(7) : sigStr
 
-  const secret = getAnyAsanaWebhookSecret()
-  if (!secret) {
-    logger.warn('asana webhook: no registered webhooks with secret, rejecting')
-    res.writeHead(401)
-    res.end('No active webhooks')
-    return
-  }
-  if (!verifySignature(secret, body, sigHex)) {
-    logger.warn('asana webhook signature mismatch')
-    res.writeHead(401)
-    res.end('Invalid signature')
-    return
+  // Verify signature against any active webhook secret (per-webhook check).
+  // Fall back to legacy "any secret" helper for rows without a saved id match.
+  const primary = verifyAgainstAnySecret(body, sigHex)
+  if (!primary.ok) {
+    const secret = getAnyAsanaWebhookSecret()
+    if (!secret || !verifySignature(secret, body, sigHex)) {
+      logger.warn('asana webhook signature mismatch')
+      res.writeHead(401)
+      res.end('Invalid signature')
+      return
+    }
   }
 
+  // Always respond 200 OK quickly — Asana retires the webhook after repeated
+  // non-2xx responses. Actual processing happens after we've responded.
   res.writeHead(200)
   res.end()
 
+  let payload: { events?: AsanaEvent[] }
   try {
-    const payload = JSON.parse(body) as { events?: AsanaEvent[] }
-    for (const event of payload.events ?? []) {
+    payload = JSON.parse(body) as { events?: AsanaEvent[] }
+  } catch (err) {
+    logger.error({ err }, 'asana webhook: malformed JSON body')
+    return
+  }
+
+  // Heartbeat: Asana sends periodic empty-events POSTs to confirm target
+  // reachability. Don't spam Telegram with these.
+  const events = payload.events ?? []
+  if (events.length === 0) {
+    logger.debug('asana webhook heartbeat received')
+    return
+  }
+
+  try {
+    // Deduplicate: one notification per unique (action, gid) pair per batch
+    const seen = new Set<string>()
+    for (const event of events) {
       if (event.resource.resource_type !== 'task') continue
+      const dedupeKey = `${event.action}:${event.resource.gid}`
+      if (seen.has(dedupeKey)) continue
+      seen.add(dedupeKey)
+
       const iconMap: Record<string, string> = { added: '+', changed: '~', removed: '-' }
       const icon = iconMap[event.action] ?? '?'
-      const msg  = `[Asana ${icon}] ${event.resource.name ?? event.resource.gid}`
+
+      // Asana does not include the task name in webhook events — fetch it
+      let taskName = event.resource.gid
+      try {
+        const task = await getTask(event.resource.gid)
+        taskName = task.name ?? taskName
+      } catch {
+        // non-fatal: fall back to GID
+      }
+
+      const msg = `[Asana ${icon}] ${taskName}`
       if (ALLOWED_CHAT_ID) {
         await sendTelegramMessage(ALLOWED_CHAT_ID, msg).catch((err: unknown) => {
           logger.error({ err }, 'asana notification send failed')
@@ -124,6 +175,15 @@ async function handleWebhookEvent(
   } catch (err) {
     logger.error({ err }, 'asana event processing failed')
   }
+}
+
+/**
+ * Deactivate a webhook locally when Asana returns 410 Gone (webhook retired).
+ * Called by the client layer after a 410 on any /webhooks/{gid} operation.
+ */
+export function retireLocalWebhook(webhookGid: string): void {
+  deactivateAsanaWebhook(webhookGid)
+  logger.warn({ webhookGid }, 'asana webhook retired (410 Gone) — deactivated locally')
 }
 
 export function createAsanaWebhookServer(): http.Server {
